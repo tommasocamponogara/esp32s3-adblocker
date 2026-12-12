@@ -1,0 +1,18 @@
+# PlatformIO
+firmware/.pio/
+firmware/.vscode/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+cloud-updater/dist/
+cloud-updater/prev/
+release_out/
+
+# OS / Editors
+.DS_Store
+Thumbs.db

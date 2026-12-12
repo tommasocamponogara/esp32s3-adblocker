@@ -1,0 +1,5 @@
+dependencies:
+  espressif/esp_tinyusb: "^1.4.4"
+  joltwallet/littlefs: "^1.14.8"
+  espressif/mdns: "^1.4.3"
+  espressif/cjson: "^1.7.18"

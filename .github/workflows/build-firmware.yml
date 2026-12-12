@@ -1,0 +1,76 @@
+name: Build & Publish ESP32-S3 Firmware OTA
+
+on:
+  push:
+    paths:
+      - "firmware/**"
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Build ESP32-S3 firmware (n16r8)
+        working-directory: firmware
+        run: pio run -e esp32s3_n16r8
+
+      - name: Build ESP32-S3 firmware (n8r2)
+        working-directory: firmware
+        run: pio run -e esp32s3_n8r2
+
+      - name: Update manifest.json and publish firmware.bin to latest Release
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p release_out
+          cp firmware/.pio/build/esp32s3_n16r8/firmware.bin release_out/firmware.bin
+          gh release download latest -p manifest.json -D release_out || true
+
+          python - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+
+          fw_path = Path("release_out/firmware.bin")
+          data = fw_path.read_bytes()
+          sha = hashlib.sha256(data).hexdigest()
+
+          # Extract APP_VERSION from platformio.ini
+          pio_txt = Path("firmware/platformio.ini").read_text(encoding="utf-8")
+          m = re.search(r'-DAPP_VERSION=\\"([^\\"]+)\\"', pio_txt)
+          version = m.group(1) if m else "1.0.0"
+
+          manifest_path = Path("release_out/manifest.json")
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+          manifest["firmware"] = {
+              "version": version,
+              "size_bytes": len(data),
+              "sha256": sha,
+              "url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/latest/firmware.bin",
+          }
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest release_out/firmware.bin release_out/manifest.json --clobber
+          else
+            gh release create latest release_out/firmware.bin release_out/manifest.json \
+              --title "Latest Blocklist & Firmware" \
+              --notes "Automated OTA firmware & blocklist release."
+          fi

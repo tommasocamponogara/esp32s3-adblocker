@@ -1,0 +1,69 @@
+# Deterministic allowlist for critical Italian services.
+# Any domain here (and its exact match) is always excluded from blocklist.bin.
+
+# Streaming & Media
+rai.it
+raiplay.it
+raiplaysound.it
+rainews.it
+mediapolisvod.rai.it
+mediapolisgs.rai.it
+mediaset.it
+mediasetinfinity.mediaset.it
+mediasetplay.mediaset.it
+tgcom24.mediaset.it
+sky.it
+skytg24.sky.it
+nowtv.it
+dazn.com
+la7.it
+discoveryplus.com
+
+# Banking & Payments
+intesasanpaolo.com
+unicredit.it
+finecobank.com
+bancobpm.it
+bper.it
+mps.it
+mediolanum.it
+widiba.it
+illimitybank.com
+ing.it
+poste.it
+postepay.it
+bancoposta.it
+nexi.it
+satispay.com
+bancomat.it
+pagopa.gov.it
+pagopa.it
+io.italia.it
+
+# Public Administration & Identity
+spid.gov.it
+inps.it
+agenziaentrate.gov.it
+fascicolosanitario.gov.it
+cie.interno.gov.it
+anpr.interno.it
+
+# Couriers & Logistics
+brt.it
+gls-italy.com
+sda.it
+dhl.com
+dhl.it
+ups.com
+fedex.com
+inpost.it
+tnt.it
+posteitaliane.it
+
+# Telecoms
+tim.it
+vodafone.it
+windtre.it
+iliad.it
+fastweb.it
+aruba.it

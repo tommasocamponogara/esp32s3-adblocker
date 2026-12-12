@@ -1,0 +1,64 @@
+name: Nightly Blocklist AI Update
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-blocklist:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r cloud-updater/requirements.txt
+
+      - name: Run unit tests
+        run: python -m unittest discover -s cloud-updater/tests -v
+
+      - name: Fetch existing manifest.json from latest release (if any)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p cloud-updater/dist
+          gh release download latest -p manifest.json -D cloud-updater/prev || true
+
+      - name: Build AI-verified blocklist.bin and manifest.json
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          EXISTING_ARG=""
+          if [ -f cloud-updater/prev/manifest.json ]; then
+            EXISTING_ARG="--existing-manifest cloud-updater/prev/manifest.json"
+          fi
+          python cloud-updater/build_blocklist.py \
+            --output-dir cloud-updater/dist \
+            --blocklist-url "https://github.com/${{ github.repository }}/releases/download/latest/blocklist.bin" \
+            $EXISTING_ARG
+
+      - name: Publish blocklist.bin and manifest.json to latest Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest \
+              cloud-updater/dist/blocklist.bin \
+              cloud-updater/dist/manifest.json \
+              --clobber
+          else
+            gh release create latest \
+              cloud-updater/dist/blocklist.bin \
+              cloud-updater/dist/manifest.json \
+              --title "Latest Blocklist & Firmware" \
+              --notes "Automated AI-verified Italian-safe DNS blocklist and OTA firmware."
+          fi
