@@ -38,10 +38,18 @@ UINT64_MASK = 0xFFFFFFFFFFFFFFFF
 MAX_DOMAINS_DEFAULT = 250_000
 
 DEFAULT_LIST_URLS = [
-    ("oisd_small", "https://small.oisd.nl/domainswild2"),
+    (
+        "oisd_small",
+        [
+            "https://small.oisd.nl/domainswild2",
+        ],
+    ),
     (
         "hagezi_light",
-        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/light.txt",
+        [
+            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/light-onlydomains.txt",
+        ],
     ),
 ]
 
@@ -249,20 +257,31 @@ def review_candidates_with_gemini(
 
 
 def download_lists(
-    list_urls: Sequence[tuple[str, str]], timeout: int = 45
+    list_urls: Sequence[tuple[str, Sequence[str] | str]], timeout: int = 45
 ) -> set[str]:
-    """Download and merge all configured blocklists."""
+    """Download and merge all configured blocklists (with mirror fallback)."""
     merged: set[str] = set()
     session = requests.Session()
     session.headers.update({"User-Agent": "ESP32-S3-AdBlocker-CloudUpdater/1.0"})
 
-    for name, url in list_urls:
-        LOG.info("Downloading %s from %s ...", name, url)
-        resp = session.get(url, timeout=timeout)
-        resp.raise_for_status()
-        parsed = parse_blocklist_text(resp.text)
-        LOG.info("  %s -> %d valid domains", name, len(parsed))
-        merged.update(parsed)
+    for name, urls in list_urls:
+        candidates = [urls] if isinstance(urls, str) else list(urls)
+        last_err: Exception | None = None
+        for url in candidates:
+            try:
+                LOG.info("Downloading %s from %s ...", name, url)
+                resp = session.get(url, timeout=timeout)
+                resp.raise_for_status()
+                parsed = parse_blocklist_text(resp.text)
+                LOG.info("  %s -> %d valid domains", name, len(parsed))
+                merged.update(parsed)
+                last_err = None
+                break
+            except Exception as exc:
+                LOG.warning("Mirror failed for %s (%s): %s", name, url, exc)
+                last_err = exc
+        if last_err is not None:
+            raise last_err
 
     LOG.info("Total merged unique domains: %d", len(merged))
     return merged
