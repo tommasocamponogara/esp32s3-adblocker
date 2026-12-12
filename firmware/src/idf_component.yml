@@ -3,3 +3,4 @@ dependencies:
   joltwallet/littlefs: "^1.14.8"
   espressif/mdns: "^1.4.3"
   espressif/cjson: "^1.7.18"
+  espressif/led_strip: "^2.5.5"

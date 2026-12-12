@@ -7,5 +7,6 @@ idf_component_register(
         "dns_server.cpp"
         "updater.cpp"
         "web_server.cpp"
+        "board_io.cpp"
     INCLUDE_DIRS "."
 )

@@ -41,6 +41,7 @@ jobs:
         run: |
           mkdir -p release_out
           cp firmware/.pio/build/esp32s3_n16r8/firmware.bin release_out/firmware.bin
+          cp firmware/.pio/build/esp32s3_n8r2/firmware.bin release_out/firmware-n8r2.bin
           gh release download latest -p manifest.json -D release_out || true
 
           python - <<'PY'
@@ -68,9 +69,9 @@ jobs:
           PY
 
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest release_out/firmware.bin release_out/manifest.json --clobber
+            gh release upload latest release_out/firmware.bin release_out/firmware-n8r2.bin release_out/manifest.json --clobber
           else
-            gh release create latest release_out/firmware.bin release_out/manifest.json \
+            gh release create latest release_out/firmware.bin release_out/firmware-n8r2.bin release_out/manifest.json \
               --title "Latest Blocklist & Firmware" \
               --notes "Automated OTA firmware & blocklist release."
           fi

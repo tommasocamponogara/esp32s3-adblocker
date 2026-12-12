@@ -1,5 +1,6 @@
 #include "app_version.h"
 #include "blocklist_engine.h"
+#include "board_io.h"
 #include "config_store.h"
 #include "dns_server.h"
 #include "net_manager.h"
@@ -78,7 +79,11 @@ extern "C" void app_main(void) {
     static WebServer web_srv(cfg_store, blocklist, net_mgr, updater);
     web_srv.start();
 
-    // 9. Confirm OTA image valid (cancels automatic bootloader rollback)
+    // 9. Start onboard RGB status LED (GPIO 48) + BOOT button handler (GPIO 0)
+    static BoardIO board_io(cfg_store, blocklist, net_mgr, updater);
+    board_io.start();
+
+    // 10. Confirm OTA image valid (cancels automatic bootloader rollback)
     esp_ota_mark_app_valid_cancel_rollback();
     ESP_LOGI(TAG, "System ready! Dual-Mode AdBlocker active.");
 }

@@ -15,6 +15,11 @@ Dispositivo hardware plug-and-play basato su **ESP32-S3** che rimuove pubblicit�
   - Controlla `manifest.json` via HTTPS **ogni volta che il dispositivo ottiene accesso a internet** (`IP_EVENT_STA_GOT_IP`) e ogni 6 ore.
   - **Blocklist Hot-Swap**: scarica su `/littlefs/blocklist.tmp` in background (bassa priorità), verifica SHA-256 + header, esegue **double-buffering atomico in PSRAM** (0 ms di pausa su schede 8MB PSRAM; fallback adattivo su 2MB PSRAM) e `rename` atomico su LittleFS.
   - **Firmware OTA Background**: scarica e scrive sulla partizione OTA inattiva (`ota_0`/`ota_1`) senza interrompere il traffico; riavvia solo a traffico DNS inattivo (60s) o su clic manuale, con **rollback automatico ESP-IDF**.
+- **Hardware ESP32-S3-DevKitC-1 N16R8 Dual Type-C (ottimizzato) + supporto N8R2**:
+  - Profilo principale `esp32s3_n16r8`: 16MB QIO Flash (OTA 4MB × 2 + 7.5MB LittleFS), 8MB Octal PSRAM 80MHz, CPU 240MHz, porta `COM/UART` dedicata ai log e porta `USB/OTG` dedicata 100% a TinyUSB CDC-NCM.
+  - Profilo `esp32s3_n8r2`: 8MB Flash + 2MB Quad PSRAM con reload adattivo.
+  - **LED RGB di stato integrato (GPIO 48)**: Blu = in attesa Wi-Fi; Verde = protetto e online; Ciano/Viola = aggiornamento in background; Giallo = filtro in pausa 10 min; Verde lampeggiante = OTA pronto.
+  - **Tasto fisico BOOT (GPIO 0)**: pressione breve = Pausa filtro 10 min / Riprendi; pressione lunga (5s) = Reset credenziali Wi-Fi.
 - **Cloud Updater AI (`/cloud-updater`)**:
   - Unisce **OISD Small** + **HaGeZi Light**, protegge i servizi italiani con allowlist deterministica + revisione **Gemini API (`google-genai`)** sui domini candidati italiani (RaiPlay, Mediaset Infinity, Sky, banche, corrieri, PA/SPID), e pubblica `blocklist.bin` + `manifest.json` su GitHub Releases ogni notte.
 
