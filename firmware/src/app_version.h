@@ -8,4 +8,4 @@
 #define DEFAULT_AP_PASS "noads12345"
 #define DEFAULT_DNS_PRIMARY "1.1.1.1"
 #define DEFAULT_DNS_SECONDARY "8.8.8.8"
-#define DEFAULT_MANIFEST_URL "https://github.com/OWNER/REPO/releases/download/latest/manifest.json"
+#define DEFAULT_MANIFEST_URL "https://github.com/tommasocamponogara/esp32s3-adblocker/releases/download/latest/manifest.json"
