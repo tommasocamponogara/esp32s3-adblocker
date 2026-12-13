@@ -1,3 +1,7 @@
+#ifndef MBEDTLS_CONFIG_FILE
+#define MBEDTLS_CONFIG_FILE "mbedtls/esp_config.h"
+#endif
+
 #include "blocklist_engine.h"
 
 #include <algorithm>
@@ -8,6 +12,10 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "mbedtls/sha256.h"
+#ifdef CONFIG_MBEDTLS_HARDWARE_SHA
+static_assert(sizeof(mbedtls_sha256_context) >= 116,
+              "MBEDTLS_SHA256_ALT must be active to match libmbedcrypto ABI");
+#endif
 
 static const char* TAG = "blocklist_engine";
 

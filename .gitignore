@@ -3,6 +3,7 @@ firmware/.pio/
 firmware/.vscode/
 firmware/sdkconfig
 firmware/sdkconfig.old
+firmware/sdkconfig.esp32s3_*
 firmware/managed_components/
 
 # Python

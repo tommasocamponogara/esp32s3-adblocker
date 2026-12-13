@@ -60,20 +60,18 @@ extern "C" void app_main(void) {
     blocklist.set_whitelist(cfg_store.get_whitelist());
     blocklist.reload_from_file("/littlefs/blocklist.bin");
 
-    // 5. Start DNS server (Core 1, high priority)
-    static DnsServer dns_server(blocklist, cfg);
-    dns_server.start();
-
-    // 6. Start Zero-Downtime Background Updater (Core 0, low priority)
-    static Updater updater(cfg_store, blocklist, dns_server);
-    updater.start();
-
-    // 7. Start Dual-Mode Networking (Wi-Fi AP/STA NAPT + TinyUSB CDC-NCM NAPT)
+    // 5. Initialize Dual-Mode Networking FIRST (starts lwIP via esp_netif_init)
     static NetManager net_mgr;
-    net_mgr.init(cfg, [&]() {
+    static DnsServer dns_server(blocklist, cfg, [&]() { return net_mgr.is_online(); });
+    static Updater updater(cfg_store, blocklist, dns_server);
+    net_mgr.init(cfg_store, [&]() {
         // Trigger immediate background check every time the device gains internet access
         updater.notify_network_connected();
     });
+
+    // 6. Start DNS server (Core 1, high priority) & Zero-Downtime Updater (Core 0, low priority)
+    dns_server.start();
+    updater.start();
 
     // 8. Start embedded Web UI
     static WebServer web_srv(cfg_store, blocklist, net_mgr, updater);

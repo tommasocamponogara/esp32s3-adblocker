@@ -94,6 +94,7 @@ void BoardIO::run_loop() {
                 cfg.sta_ssid.clear();
                 cfg.sta_pass.clear();
                 cfg_store_.save_config(cfg);
+                cfg_store_.clear_saved_networks();
                 esp_restart();
             }
         } else if (!btn_down && btn_was_down) {

@@ -1,3 +1,7 @@
+#ifndef MBEDTLS_CONFIG_FILE
+#define MBEDTLS_CONFIG_FILE "mbedtls/esp_config.h"
+#endif
+
 #include "updater.h"
 #include "app_version.h"
 
@@ -13,6 +17,10 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "mbedtls/sha256.h"
+#ifdef CONFIG_MBEDTLS_HARDWARE_SHA
+static_assert(sizeof(mbedtls_sha256_context) >= 116,
+              "MBEDTLS_SHA256_ALT must be active to match libmbedcrypto ABI");
+#endif
 
 static const char* TAG = "updater";
 static constexpr uint32_t NOTIFY_NET_CONNECTED = (1U << 0);
@@ -88,28 +96,55 @@ static std::string bytes_to_hex(const uint8_t* data, size_t len) {
     return out;
 }
 
+static bool open_following_redirects(esp_http_client_handle_t client, int max_hops = 5) {
+    for (int hop = 0; hop <= max_hops; ++hop) {
+        esp_err_t err = esp_http_client_open(client, 0);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "HTTPS open failed: %s", esp_err_to_name(err));
+            return false;
+        }
+        esp_http_client_fetch_headers(client);
+        int status = esp_http_client_get_status_code(client);
+        if (status == 200) {
+            return true;
+        }
+        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+            esp_http_client_flush_response(client, nullptr);
+            if (esp_http_client_set_redirection(client) != ESP_OK) {
+                ESP_LOGW(TAG, "Failed to follow HTTP %d redirect", status);
+                return false;
+            }
+            esp_http_client_close(client);
+            continue;
+        }
+        ESP_LOGW(TAG, "Unexpected HTTP status %d", status);
+        return false;
+    }
+    ESP_LOGW(TAG, "Too many HTTP redirects");
+    return false;
+}
+
 static bool http_get_string(const std::string& url, std::string& out_body, size_t max_bytes = 8192) {
     esp_http_client_config_t cfg = {};
     cfg.url = url.c_str();
     cfg.crt_bundle_attach = esp_crt_bundle_attach;
     cfg.timeout_ms = 15000;
-    cfg.buffer_size = 2048;
-    cfg.buffer_size_tx = 1024;
+    cfg.buffer_size = 4096;
+    cfg.buffer_size_tx = 2048;
+    cfg.max_redirection_count = 5;
 
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
     if (!client) return false;
 
-    esp_err_t err = esp_http_client_open(client, 0);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "HTTPS open failed for %s: %s", url.c_str(), esp_err_to_name(err));
+    if (!open_following_redirects(client)) {
+        esp_http_client_close(client);
         esp_http_client_cleanup(client);
         return false;
     }
 
-    int content_len = esp_http_client_fetch_headers(client);
-    int status_code = esp_http_client_get_status_code(client);
-    if (status_code != 200 || (content_len > 0 && static_cast<size_t>(content_len) > max_bytes)) {
-        ESP_LOGW(TAG, "Unexpected HTTP %d (len=%d) for %s", status_code, content_len, url.c_str());
+    int content_len = esp_http_client_get_content_length(client);
+    if (content_len > 0 && static_cast<size_t>(content_len) > max_bytes) {
+        ESP_LOGW(TAG, "Manifest too large (%d bytes)", content_len);
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
         return false;
@@ -143,17 +178,13 @@ bool Updater::download_and_swap_blocklist(const std::string& url, const std::str
     cfg.crt_bundle_attach = esp_crt_bundle_attach;
     cfg.timeout_ms = 20000;
     cfg.buffer_size = 4096;
+    cfg.buffer_size_tx = 2048;
+    cfg.max_redirection_count = 5;
 
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
     if (!client) return false;
 
-    if (esp_http_client_open(client, 0) != ESP_OK) {
-        esp_http_client_cleanup(client);
-        return false;
-    }
-
-    esp_http_client_fetch_headers(client);
-    if (esp_http_client_get_status_code(client) != 200) {
+    if (!open_following_redirects(client)) {
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
         return false;
@@ -234,6 +265,9 @@ bool Updater::download_and_stage_ota(const std::string& url, const std::string& 
     http_cfg.url = url.c_str();
     http_cfg.crt_bundle_attach = esp_crt_bundle_attach;
     http_cfg.timeout_ms = 20000;
+    http_cfg.buffer_size = 4096;
+    http_cfg.buffer_size_tx = 2048;
+    http_cfg.max_redirection_count = 5;
     http_cfg.keep_alive_enable = true;
 
     esp_https_ota_config_t ota_cfg = {};
@@ -310,6 +344,7 @@ void Updater::check_and_apply_updates() {
     }
 
     // 1. Check blocklist update
+    bool blocklist_failed = false;
     cJSON* bl = cJSON_GetObjectItem(root, "blocklist");
     if (cJSON_IsObject(bl)) {
         const char* bl_ver = cJSON_GetStringValue(cJSON_GetObjectItem(bl, "version"));
@@ -326,6 +361,8 @@ void Updater::check_and_apply_updates() {
                 if (status_mutex_) xSemaphoreTake(status_mutex_, portMAX_DELAY);
                 status_.blocklist_version = bl_ver ? bl_ver : "";
                 if (status_mutex_) xSemaphoreGive(status_mutex_);
+            } else {
+                blocklist_failed = true;
             }
         } else if (bl_ver) {
             if (status_mutex_) xSemaphoreTake(status_mutex_, portMAX_DELAY);
@@ -352,7 +389,7 @@ void Updater::check_and_apply_updates() {
     if (status_mutex_) xSemaphoreTake(status_mutex_, portMAX_DELAY);
     status_.checking = false;
     if (!ota_pending_reboot_.load(std::memory_order_acquire)) {
-        status_.state_text = "Aggiornato";
+        status_.state_text = blocklist_failed ? "Errore aggiornamento lista (riprova)" : "Aggiornato";
     }
     if (status_mutex_) xSemaphoreGive(status_mutex_);
 }

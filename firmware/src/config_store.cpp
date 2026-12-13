@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "cJSON.h"
 #include "esp_log.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -15,6 +16,7 @@
 static const char* TAG = "config_store";
 static const char* NVS_NS = "adblock_cfg";
 static const char* WHITELIST_PATH = "/littlefs/whitelist.txt";
+static const char* NETWORKS_PATH = "/littlefs/networks.json";
 
 static std::string normalize_local_domain(const std::string& raw) {
     std::string out;
@@ -58,7 +60,12 @@ void ConfigStore::load_defaults() {
 
 bool ConfigStore::init() {
     load_defaults();
-    return load_from_nvs();
+    bool ok = load_from_nvs();
+    // Migrate legacy single sta_ssid into Multi-Wi-Fi list if needed
+    if (!cfg_.sta_ssid.empty() && get_saved_networks().empty()) {
+        upsert_saved_network({cfg_.sta_ssid, cfg_.sta_pass, ""});
+    }
+    return ok;
 }
 
 bool ConfigStore::load_from_nvs() {
@@ -121,6 +128,97 @@ bool ConfigStore::save_config(const DeviceConfig& cfg) {
         return false;
     }
     cfg_ = cfg;
+    return true;
+}
+
+std::vector<SavedWifiNetwork> ConfigStore::get_saved_networks() const {
+    std::vector<SavedWifiNetwork> result;
+    std::ifstream in(NETWORKS_PATH);
+    if (!in.is_open()) return result;
+
+    std::stringstream ss;
+    ss << in.rdbuf();
+    std::string raw = ss.str();
+    if (raw.empty()) return result;
+
+    cJSON* arr = cJSON_Parse(raw.c_str());
+    if (!cJSON_IsArray(arr)) {
+        if (arr) cJSON_Delete(arr);
+        return result;
+    }
+
+    int count = cJSON_GetArraySize(arr);
+    for (int i = 0; i < count; ++i) {
+        cJSON* item = cJSON_GetArrayItem(arr, i);
+        if (!cJSON_IsObject(item)) continue;
+        const char* ssid = cJSON_GetStringValue(cJSON_GetObjectItem(item, "ssid"));
+        const char* pass = cJSON_GetStringValue(cJSON_GetObjectItem(item, "pass"));
+        const char* eap = cJSON_GetStringValue(cJSON_GetObjectItem(item, "eap_user"));
+        if (ssid && ssid[0] != '\0') {
+            result.push_back({ssid, pass ? pass : "", eap ? eap : ""});
+        }
+    }
+    cJSON_Delete(arr);
+    return result;
+}
+
+bool ConfigStore::write_saved_networks(const std::vector<SavedWifiNetwork>& nets) {
+    cJSON* arr = cJSON_CreateArray();
+    for (const auto& n : nets) {
+        cJSON* obj = cJSON_CreateObject();
+        cJSON_AddStringToObject(obj, "ssid", n.ssid.c_str());
+        cJSON_AddStringToObject(obj, "pass", n.pass.c_str());
+        cJSON_AddStringToObject(obj, "eap_user", n.eap_user.c_str());
+        cJSON_AddItemToArray(arr, obj);
+    }
+    char* json_str = cJSON_PrintUnformatted(arr);
+    cJSON_Delete(arr);
+    if (!json_str) return false;
+
+    const char* tmp_path = "/littlefs/networks.tmp";
+    std::ofstream out(tmp_path, std::ios::trunc);
+    if (!out.is_open()) {
+        cJSON_free(json_str);
+        return false;
+    }
+    out << json_str;
+    out.close();
+    cJSON_free(json_str);
+
+    std::remove(NETWORKS_PATH);
+    return std::rename(tmp_path, NETWORKS_PATH) == 0;
+}
+
+bool ConfigStore::upsert_saved_network(const SavedWifiNetwork& net) {
+    if (net.ssid.empty() || net.ssid.size() > 32) return false;
+    auto nets = get_saved_networks();
+    bool updated = false;
+    for (auto& existing : nets) {
+        if (existing.ssid == net.ssid) {
+            if (!net.pass.empty()) existing.pass = net.pass;
+            existing.eap_user = net.eap_user;
+            updated = true;
+            break;
+        }
+    }
+    if (!updated) {
+        if (nets.size() >= 20) nets.erase(nets.begin());
+        nets.push_back(net);
+    }
+    return write_saved_networks(nets);
+}
+
+bool ConfigStore::remove_saved_network(const std::string& ssid) {
+    auto nets = get_saved_networks();
+    auto it = std::remove_if(nets.begin(), nets.end(),
+                             [&](const SavedWifiNetwork& n) { return n.ssid == ssid; });
+    if (it == nets.end()) return true;
+    nets.erase(it, nets.end());
+    return write_saved_networks(nets);
+}
+
+bool ConfigStore::clear_saved_networks() {
+    std::remove(NETWORKS_PATH);
     return true;
 }
 

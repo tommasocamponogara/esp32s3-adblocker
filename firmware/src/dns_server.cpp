@@ -14,15 +14,15 @@
 static const char* TAG = "dns_server";
 static constexpr size_t DNS_MAX_PKT = 512;
 
-DnsServer::DnsServer(BlocklistEngine& engine, const DeviceConfig& cfg)
+DnsServer::DnsServer(BlocklistEngine& engine, const DeviceConfig& cfg, OnlineCheckFn is_online_fn)
     : engine_(engine),
       primary_dns_(cfg.dns_primary),
-      secondary_dns_(cfg.dns_secondary) {
+      secondary_dns_(cfg.dns_secondary),
+      is_online_fn_(std::move(is_online_fn)) {
     last_query_us_.store(esp_timer_get_time(), std::memory_order_relaxed);
 }
 
 bool DnsServer::start() {
-    // Pin DNS UDP server to Core 1 at high priority so background HTTPS/OTA on Core 0 never adds latency
     BaseType_t ok = xTaskCreatePinnedToCore(
         &DnsServer::task_entry, "dns_srv", 6144, this, tskIDLE_PRIORITY + 6, nullptr, 1);
     return ok == pdPASS;
@@ -80,27 +80,24 @@ bool DnsServer::parse_qname(const uint8_t* pkt, size_t len, size_t offset,
     return !out_domain.empty();
 }
 
-size_t DnsServer::build_blocked_response(const uint8_t* req, size_t req_len,
-                                         uint16_t qtype, uint8_t* resp, size_t resp_cap) {
+size_t DnsServer::build_static_response(const uint8_t* req, size_t req_len,
+                                        uint16_t qtype, const uint8_t ipv4[4], uint32_t ttl,
+                                        uint8_t* resp, size_t resp_cap) {
     if (req_len < 12 || req_len + 32 > resp_cap) return 0;
 
-    // Copy header + question section
     std::memcpy(resp, req, req_len);
-
-    // Flags: QR=1 (response), AA=1, RD copied, RA=1, RCODE=0 (NOERROR)
     resp[2] = static_cast<uint8_t>(0x84 | (req[2] & 0x01));
     resp[3] = 0x80;
-    // ANCOUNT = 1 for A (1) or AAAA (28), else 0 (NODATA)
-    bool has_answer = (qtype == 1 || qtype == 28);
+
+    bool is_zero_ip = (ipv4[0] == 0 && ipv4[1] == 0 && ipv4[2] == 0 && ipv4[3] == 0);
+    bool has_answer = (qtype == 1) || (qtype == 28 && is_zero_ip);
     resp[6] = 0x00;
     resp[7] = has_answer ? 0x01 : 0x00;
-    // NSCOUNT = 0, ARCOUNT = 0
     resp[8] = 0x00;
     resp[9] = 0x00;
     resp[10] = 0x00;
     resp[11] = 0x00;
 
-    // Trim any EDNS0 additional section after the first question
     std::string dummy;
     size_t q_end = 12;
     uint16_t qt = 0, qc = 0;
@@ -113,31 +110,25 @@ size_t DnsServer::build_blocked_response(const uint8_t* req, size_t req_len,
         return out_len;
     }
 
-    // Answer RR: pointer to QNAME at offset 12 (0xC00C)
     resp[out_len++] = 0xC0;
     resp[out_len++] = 0x0C;
-    // TYPE
     resp[out_len++] = static_cast<uint8_t>((qtype >> 8) & 0xFF);
     resp[out_len++] = static_cast<uint8_t>(qtype & 0xFF);
-    // CLASS = IN (1)
     resp[out_len++] = 0x00;
     resp[out_len++] = 0x01;
-    // TTL = 60 seconds (fast effect when user pauses or whitelists)
-    resp[out_len++] = 0x00;
-    resp[out_len++] = 0x00;
-    resp[out_len++] = 0x00;
-    resp[out_len++] = 0x3C;
+    resp[out_len++] = static_cast<uint8_t>((ttl >> 24) & 0xFF);
+    resp[out_len++] = static_cast<uint8_t>((ttl >> 16) & 0xFF);
+    resp[out_len++] = static_cast<uint8_t>((ttl >> 8) & 0xFF);
+    resp[out_len++] = static_cast<uint8_t>(ttl & 0xFF);
 
     if (qtype == 1) {
-        // RDLENGTH = 4, RDATA = 0.0.0.0
         resp[out_len++] = 0x00;
         resp[out_len++] = 0x04;
-        resp[out_len++] = 0x00;
-        resp[out_len++] = 0x00;
-        resp[out_len++] = 0x00;
-        resp[out_len++] = 0x00;
+        resp[out_len++] = ipv4[0];
+        resp[out_len++] = ipv4[1];
+        resp[out_len++] = ipv4[2];
+        resp[out_len++] = ipv4[3];
     } else {
-        // AAAA: RDLENGTH = 16, RDATA = ::
         resp[out_len++] = 0x00;
         resp[out_len++] = 0x10;
         std::memset(resp + out_len, 0, 16);
@@ -194,12 +185,15 @@ void DnsServer::run_loop() {
         return;
     }
 
-    ESP_LOGI(TAG, "DNS AdBlocker listening on 0.0.0.0:53 (upstream=%s, fallback=%s)",
-             primary_dns_.c_str(), secondary_dns_.c_str());
+    ESP_LOGI(TAG, "DNS AdBlocker + Captive Portal listening on 0.0.0.0:53 (upstream=%s)",
+             primary_dns_.c_str());
 
     uint8_t req[DNS_MAX_PKT];
     uint8_t resp[DNS_MAX_PKT];
     std::string domain;
+    static constexpr uint8_t ZERO_IP[4] = {0, 0, 0, 0};
+    static constexpr uint8_t AP_IP[4] = {192, 168, 4, 1};
+    static constexpr uint8_t USB_IP[4] = {192, 168, 5, 1};
 
     while (true) {
         sockaddr_in client{};
@@ -213,8 +207,21 @@ void DnsServer::run_loop() {
         uint16_t qtype = 0, qclass = 0;
         bool parsed = parse_qname(req, static_cast<size_t>(n), 12, domain, next_off, qtype, qclass);
 
+        // Automatic Captive Portal when offline: reply with our own AP/USB IP (TTL=30s)
+        // so phones/PCs stay connected and automatically open the Wi-Fi setup page!
+        if (parsed && is_online_fn_ && !is_online_fn_()) {
+            const uint8_t* client_ip = reinterpret_cast<const uint8_t*>(&client.sin_addr.s_addr);
+            const uint8_t* portal_ip = (client_ip[2] == 5) ? USB_IP : AP_IP;
+            ESP_LOGI(TAG, "Captive DNS: %s (qtype=%u) -> 192.168.%u.1", domain.c_str(), qtype, portal_ip[2]);
+            size_t rlen = build_static_response(req, static_cast<size_t>(n), qtype, portal_ip, 30, resp, sizeof(resp));
+            if (rlen > 0) {
+                sendto(sock, resp, rlen, 0, reinterpret_cast<sockaddr*>(&client), client_len);
+            }
+            continue;
+        }
+
         if (parsed && engine_.should_block(domain)) {
-            size_t rlen = build_blocked_response(req, static_cast<size_t>(n), qtype, resp, sizeof(resp));
+            size_t rlen = build_static_response(req, static_cast<size_t>(n), qtype, ZERO_IP, 60, resp, sizeof(resp));
             if (rlen > 0) {
                 sendto(sock, resp, rlen, 0, reinterpret_cast<sockaddr*>(&client), client_len);
             }

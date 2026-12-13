@@ -2,10 +2,10 @@ name: Build & Publish ESP32-S3 Firmware OTA
 
 on:
   push:
+    branches:
+      - main
     paths:
       - "firmware/**"
-    tags:
-      - "v*"
   workflow_dispatch:
 
 permissions:
