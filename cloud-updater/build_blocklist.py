@@ -45,13 +45,80 @@ DEFAULT_LIST_URLS = [
         ],
     ),
     (
-        "hagezi_light",
+        "hagezi_multi_normal",
         [
-            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt",
-            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/light-onlydomains.txt",
+            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/multi-onlydomains.txt",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/multi-onlydomains.txt",
+        ],
+    ),
+    (
+        "hagezi_native_winoffice",
+        [
+            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.winoffice-onlydomains.txt",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.winoffice-onlydomains.txt",
+        ],
+    ),
+    (
+        "hagezi_native_apple",
+        [
+            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.apple-onlydomains.txt",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.apple-onlydomains.txt",
+        ],
+    ),
+    (
+        "hagezi_native_samsung",
+        [
+            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.samsung-onlydomains.txt",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.samsung-onlydomains.txt",
+        ],
+    ),
+    (
+        "hagezi_native_xiaomi",
+        [
+            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.xiaomi-onlydomains.txt",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.xiaomi-onlydomains.txt",
+        ],
+    ),
+    (
+        "hagezi_native_lgwebos",
+        [
+            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.lgwebos-onlydomains.txt",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.lgwebos-onlydomains.txt",
         ],
     ),
 ]
+
+# Curated third-party Cookie Consent Banner (CMP) script hosts.
+# Safe to block at DNS level without breaking site logins, checkouts, or privacy policy pages.
+SAFE_COOKIE_BANNER_DOMAINS = (
+    "cdn.cookielaw.org",
+    "geolocation.onetrust.com",
+    "consent.cookiebot.com",
+    "consentcdn.cookiebot.com",
+    "cmp.quantcast.com",
+    "quantcast.mgr.consensu.org",
+    "sdk.privacy-center.org",
+    "api.privacy-center.org",
+    "app.usercentrics.eu",
+    "web.cmp.usercentrics.eu",
+    "api.usercentrics.eu",
+    "consent.trustarc.com",
+    "consent-pref.trustarc.com",
+    "cdn.privacy-mgmt.com",
+    "wrapper-api.sp-prod.net",
+    "consent.cmp.oath.com",
+    "fundingchoicesmessages.google.com",
+    "cdn.cookieyes.com",
+    "log.cookieyes.com",
+    "cdn-cookieyes.com",
+    "cmp.osano.com",
+    "cdn.consentmanager.net",
+    "delivery.consentmanager.net",
+    "cs.iubenda.com",
+    "cc.cdn.civiccomputing.com",
+    "cmp.uniconsent.com",
+    "cmp.inmobi.com",
+)
 
 DOMAIN_RE = re.compile(
     r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
@@ -92,6 +159,17 @@ ITALIAN_SERVICE_KEYWORDS = (
     "aruba",
     "italia",
     "italy",
+    "whatsapp",
+    "telegram",
+    "spotify",
+    "netflix",
+    "disney",
+    "samsung",
+    "icloud",
+    "paypal",
+    "revolut",
+    "trenitalia",
+    "italo",
 )
 
 
@@ -216,15 +294,16 @@ def review_candidates_with_gemini(
         batch = list(candidates[start : start + batch_size])
         prompt = (
             "You are a DNS adblocking specialist for Italian users.\n"
-            "Given the following list of domains extracted from adblock lists, "
-            "identify ONLY domains that are FALSE POSITIVES because blocking them "
-            "would break core functionality of Italian services such as: "
-            "RaiPlay, Mediaset Infinity, Sky/NOW, DAZN, Italian banks (Intesa, "
-            "UniCredit, Fineco, Poste, Nexi, Satispay), couriers (BRT, GLS, SDA, "
-            "DHL, InPost), or Italian Public Administration (SPID, PagoPA, INPS, "
-            "Agenzia Entrate).\n"
-            "Keep genuine ad servers, trackers, telemetry, and analytics domains "
-            "blocked (do NOT include them in false_positives).\n"
+            "Given the following list of domains extracted from adblock, anti-tracking, "
+            "and OS telemetry lists, identify ONLY domains that are FALSE POSITIVES "
+            "because blocking them would break core functionality of:\n"
+            "1) Italian services: RaiPlay, Mediaset Infinity, Sky/NOW, DAZN, Italian banks "
+            "(Intesa, UniCredit, Fineco, Poste, Nexi, Satispay, PayPal, Revolut), couriers "
+            "(BRT, GLS, SDA, DHL, InPost), Trenitalia/Italo, or Italian PA (SPID, PagoPA, INPS, Agenzia Entrate).\n"
+            "2) Everyday apps & core OS features: WhatsApp, Telegram, Spotify, Netflix, Disney+, "
+            "login/OAuth/2FA, push notifications, app stores, and connectivity checks.\n"
+            "Keep genuine ad servers, trackers, telemetry, analytics, and third-party cookie "
+            "consent banners (CMPs) blocked (do NOT include them in false_positives).\n"
             "Return ONLY exact domains from the input list.\n\n"
             "Domains:\n" + "\n".join(batch)
         )
@@ -437,6 +516,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
 
     domains = download_lists(DEFAULT_LIST_URLS)
+    domains.update(SAFE_COOKIE_BANNER_DOMAINS)
+    LOG.info("Added %d curated third-party cookie banner (CMP) domains.", len(SAFE_COOKIE_BANNER_DOMAINS))
     allowlist = load_allowlist(args.allowlist)
 
     before_allow = len(domains)

@@ -1,7 +1,10 @@
-# Deterministic allowlist for critical Italian services.
-# Any domain here (and its exact match) is always excluded from blocklist.bin.
+# Deterministic allowlist for critical Italian services and everyday apps.
+# Domains listed here (and their subdomains) are ALWAYS excluded from blocklist.bin.
+# IMPORTANT: Never add broad parent domains like google.com, apple.com, microsoft.com,
+# samsung.com, or facebook.com here — list only functional app/auth/CDN subdomains
+# so that ads, trackers, and telemetry remain blocked!
 
-# Streaming & Media
+# --- Italian Streaming & Media ---
 rai.it
 raiplay.it
 raiplaysound.it
@@ -19,7 +22,7 @@ dazn.com
 la7.it
 discoveryplus.com
 
-# Banking & Payments
+# --- Italian Banking, Payments & Identity ---
 intesasanpaolo.com
 unicredit.it
 finecobank.com
@@ -36,19 +39,23 @@ bancoposta.it
 nexi.it
 satispay.com
 bancomat.it
+revolut.com
+paypal.com
+paypalobjects.com
 pagopa.gov.it
 pagopa.it
 io.italia.it
 
-# Public Administration & Identity
+# --- Italian Public Administration & University ---
 spid.gov.it
 inps.it
 agenziaentrate.gov.it
 fascicolosanitario.gov.it
 cie.interno.gov.it
 anpr.interno.it
+garr.it
 
-# Couriers & Logistics
+# --- Couriers, Transport & Shopping ---
 brt.it
 gls-italy.com
 sda.it
@@ -59,11 +66,96 @@ fedex.com
 inpost.it
 tnt.it
 posteitaliane.it
+trenitalia.com
+italotreno.it
+telepass.com
+amazon.it
+subito.it
+vinted.it
+booking.com
+airbnb.it
 
-# Telecoms
+# --- Italian Telecoms ---
 tim.it
 vodafone.it
 windtre.it
 iliad.it
 fastweb.it
 aruba.it
+
+# --- Everyday Messaging & Video Calls ---
+whatsapp.net
+whatsapp.com
+telegram.org
+t.me
+signal.org
+discord.com
+discordapp.com
+discord.gg
+zoom.us
+teams.microsoft.com
+meet.google.com
+facetime.apple.com
+
+# --- Global Streaming & Music (Core Playback / API) ---
+spotify.com
+scdn.co
+spclient.wg.spotify.com
+netflix.com
+nflxvideo.net
+primevideo.com
+disneyplus.com
+bamgrid.com
+twitch.tv
+ttvnw.net
+googlevideo.com
+ytimg.com
+youtubei.googleapis.com
+
+# --- Social Media Core Media CDNs (ads/pixels remain blocked) ---
+cdninstagram.com
+i.instagram.com
+fbcdn.net
+x.com
+twimg.com
+reddit.com
+redd.it
+redditmedia.com
+linkedin.com
+licdn.com
+
+# --- OS Push Notifications, App Stores, Auth & Captive Checks ---
+connectivitycheck.gstatic.com
+mtalk.google.com
+android.clients.google.com
+play.googleapis.com
+play-fe.googleapis.com
+accounts.google.com
+fonts.googleapis.com
+fonts.gstatic.com
+recaptcha.net
+captive.apple.com
+push.apple.com
+itunes.apple.com
+apps.apple.com
+appleid.apple.com
+icloud.com
+mzstatic.com
+account.samsung.com
+samsungcloud.com
+galaxystore.samsung.com
+findmymobile.samsung.com
+smartthings.com
+msftconnecttest.com
+login.microsoftonline.com
+login.live.com
+account.microsoft.com
+windowsupdate.com
+update.microsoft.com
+office.com
+office365.com
+onedrive.live.com
+github.com
+githubusercontent.com
+challenges.cloudflare.com
+hcaptcha.com
